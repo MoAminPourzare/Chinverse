@@ -63,6 +63,7 @@ test.describe("authentication forms", () => {
     const code = "r".repeat(43);
     const newPassword = "A secure recovery passphrase!";
     let requests = 0;
+    let signedIn = false;
     await page.setViewportSize({ width: 320, height: 720 });
     await page.route("**/api/backend/auth/password/reset/request", async (route) => {
       expect(route.request().postDataJSON()).toEqual({ email, turnstile_token: null });
@@ -78,6 +79,18 @@ test.describe("authentication forms", () => {
       }
       await route.fulfill({ json: { message: "Password reset" } });
     });
+    await page.route("**/api/backend/login/access-token", async (route) => {
+      const credentials = new URLSearchParams(route.request().postData() ?? "");
+      expect(credentials.get("username")).toBe(email);
+      expect(credentials.get("password")).toBe(newPassword);
+      signedIn = true;
+      await route.fulfill({ json: { access_token: "recovered-session", requires_verification: false } });
+    });
+    await page.route("**/api/backend/auth/refresh", (route) => signedIn
+      ? route.fulfill({ json: { access_token: "restored-session", requires_verification: false } })
+      : route.fulfill({ status: 401, json: { detail: "Session expired" } }));
+    await page.route("**/api/backend/users/me", (route) =>
+      route.fulfill({ json: { id: 33, email, profile: { display_name: "زبان‌آموز آزمایشی" } } }));
 
     const focusedField = async (id: string) => {
       const field = page.locator(`#${id}:visible`);
@@ -111,6 +124,12 @@ test.describe("authentication forms", () => {
     await confirm.click();
     await expect(page).toHaveURL(/\/login\?password_reset=1$/);
     await expect(page.getByText("رمز عبور عوض شد. با رمز جدید وارد شو.", { exact: true })).toBeVisible();
+    await page.locator("#login-email:visible").fill(email);
+    await page.locator("#login-password:visible").fill(newPassword);
+    await page.getByRole("button", { name: "ورود", exact: true }).click();
+    await expect(page).toHaveURL("/");
+    await page.goto("/profile");
+    await expect(page.getByRole("heading", { name: "زبان‌آموز آزمایشی", exact: true })).toBeVisible();
   });
 
   test("an existing recovery link pre-fills the code and removes it from the address bar", async ({ page }) => {
@@ -195,6 +214,8 @@ test.describe("authentication forms", () => {
       } else if (path.endsWith("/auth/verification/email/request")) {
         resendRequests += 1;
         await route.fulfill({ json: { message: "Email requested." } });
+      } else if (path.endsWith("/users/me") && !verified) {
+        await route.fulfill({ status: 403, json: { detail: "Account verification is required" } });
       } else {
         await route.fulfill({ json: [] });
       }
@@ -210,6 +231,10 @@ test.describe("authentication forms", () => {
     await login();
     await expect(page.getByRole("heading", { name: "ثبت‌نامت را کامل کن" })).toBeVisible();
     await expect(page.getByText(/می‌توانی این صفحه را باز بگذاری/)).toHaveCount(0);
+    await page.goto("/profile");
+    await expect(page.getByText("اطلاعات حساب دریافت نشد.")).toHaveCount(0);
+    await page.getByRole("link", { name: "تکمیل ثبت‌نام", exact: true }).click();
+    await expect(page).toHaveURL("/verify-account");
     await page.getByLabel("کد تأیید داخل ایمیل").fill(code);
     await page.getByRole("button", { name: "تأیید و ورود", exact: true }).click();
     await expect(page).toHaveURL("/");

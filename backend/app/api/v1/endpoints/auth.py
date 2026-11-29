@@ -432,6 +432,10 @@ async def confirm_password_reset(
         raise bad_request("رمز عبور نباید شامل نام کاربری ایمیل باشد")
     user.password_hash = security.get_password_hash(payload.new_password)
     user.password_changed_at = utc_now()
+    if user.status == UserStatus.ACTIVE:
+        # The reset code proves ownership of the account's current email.
+        user.email_verified_at = user.email_verified_at or user.password_changed_at
+        user.is_verified = True
     user.failed_login_attempts = 0
     user.locked_until = None
     await revoke_user_sessions(db, user_id=user.id)

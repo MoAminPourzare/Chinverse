@@ -268,6 +268,7 @@ async def consume_challenge(
         challenge.consumed_at
         or challenge.expires_at <= now
         or challenge.attempts > 8
+        or challenge.destination_hash != security.hash_secret(user.email.strip().lower())
     ):
         raise unauthorized("Verification token is invalid or expired")
 

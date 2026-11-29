@@ -359,7 +359,82 @@ async def test_email_only_signup_verification_and_password_recovery(monkeypatch)
         )
         assert new_login.status_code == 200, new_login.text
         assert new_login.json()["requires_verification"] is False
+        new_headers = {"Authorization": f"Bearer {new_login.json()['access_token']}"}
+        assert (await client.get("/api/v1/users/me", headers=new_headers)).status_code == 200
         assert len(delivered) == 4
+
+
+@pytest.mark.asyncio
+async def test_password_recovery_completes_email_verification_for_unfinished_signup(monkeypatch):
+    delivered = []
+
+    async def capture_delivery(*, purpose, destination, token):
+        delivered.append((purpose, destination, token))
+
+    monkeypatch.setattr("app.api.v1.endpoints.auth.dispatch_challenge", capture_delivery)
+    monkeypatch.setattr(settings, "REQUIRE_VERIFIED_LOGIN", True)
+    email = f"recover-pending-{uuid4().hex[:12]}@example.com"
+    password = "Secure initial passphrase 123!"
+    new_password = "Secure recovery passphrase 456!"
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
+        signup = await client.post("/api/v1/signup", json={
+            "email": email,
+            "password": password,
+            "display_name": "کاربر آزمایشی",
+            "accept_terms": True,
+            "accept_privacy": True,
+            "accept_community_guidelines": True,
+        })
+        assert signup.status_code == 200, signup.text
+        account_id = signup.json()["id"]
+        pending = await client.post("/api/v1/auth/refresh")
+        assert pending.status_code == 200, pending.text
+        assert pending.json()["requires_verification"] is True
+        pending_headers = {"Authorization": f"Bearer {pending.json()['access_token']}"}
+        assert (await client.get("/api/v1/users/me", headers=pending_headers)).status_code == 403
+
+        requested = await client.post("/api/v1/auth/password/reset/request", json={"email": email})
+        assert requested.status_code == 202, requested.text
+        assert [(purpose, address) for purpose, address, _ in delivered] == [
+            ("verify_email", email), ("password_reset", email),
+        ]
+        reset_path = "/api/v1/auth/password/reset/confirm"
+        wrong_purpose = await client.post(reset_path, json={
+            "token": delivered[0][2], "new_password": new_password,
+        })
+        assert wrong_purpose.status_code == 401, wrong_purpose.text
+        reset_payload = {"token": delivered[1][2], "new_password": new_password}
+        async with SessionLocal() as db:
+            user = await db.get(User, account_id)
+            user.email = f"updated-{email}"
+            await db.commit()
+        previous_email = await client.post(reset_path, json=reset_payload)
+        assert previous_email.status_code == 401, previous_email.text
+        async with SessionLocal() as db:
+            user = await db.get(User, account_id)
+            user.email = email
+            await db.commit()
+
+        reset = await client.post(reset_path, json=reset_payload)
+        assert reset.status_code == 200, reset.text
+        assert (await client.get("/api/v1/users/me", headers=pending_headers)).status_code == 401
+
+        login = await client.post("/api/v1/login/access-token", data={
+            "username": email, "password": new_password,
+        })
+        assert login.status_code == 200, login.text
+        assert login.json()["requires_verification"] is False
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        me = await client.get("/api/v1/users/me", headers=headers)
+        assert me.status_code == 200, me.text
+        assert me.json()["id"] == account_id
+        verification = await client.get("/api/v1/auth/verification/status", headers=headers)
+        assert verification.json() == {
+            "account_id": account_id, "email": email,
+            "email_verified": True, "account_verified": True,
+        }
+        assert len(delivered) == 2
 
 
 @pytest.mark.asyncio

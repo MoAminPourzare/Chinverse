@@ -2,6 +2,7 @@
 
 import Image from "@/components/ui/PublicMediaImage";
 import Link from "next/link";
+import { isAxiosError } from "axios";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bookmark, Camera, Loader2, Settings, UserRound } from "lucide-react";
 import { authService } from "@/services/auth.service";
@@ -18,22 +19,30 @@ export default function ProfilePage() {
     const avatarInputRef = useRef<HTMLInputElement>(null);
     const requestRef = useRef(0);
     const [user, setUser] = useState<User | null>();
-    const [loadError, setLoadError] = useState(false);
+    const [loadIssue, setLoadIssue] = useState<"verification" | "unavailable" | null>(null);
     const [uploading, setUploading] = useState(false);
     const [pendingAvatar, setPendingAvatar] = useState<File | null>(null);
     const [avatarError, setAvatarError] = useState("");
 
     const loadUser = useCallback(async () => {
         const request = ++requestRef.current;
-        setLoadError(false);
+        setLoadIssue(null);
         try {
             const authenticated = await authService.restoreSession();
             const me = authenticated ? await userService.getMe() : null;
             if (request === requestRef.current) setUser(me);
         } catch (error) {
             if (request !== requestRef.current) return;
-            if (isHttpStatus(error, 401)) setUser(null);
-            else setLoadError(true);
+            if (isHttpStatus(error, 401)) {
+                setUser(null);
+            } else if (isAxiosError<{ detail?: string }>(error)
+                && error.response?.status === 403
+                && error.response.data?.detail === "Account verification is required") {
+                setUser(null);
+                setLoadIssue("verification");
+            } else {
+                setLoadIssue("unavailable");
+            }
         }
     }, []);
 
@@ -67,7 +76,12 @@ export default function ProfilePage() {
             <main className="mx-auto w-full max-w-[460px]">
                 <section className="relative isolate mb-3 min-h-[224px] overflow-hidden rounded-b-[30px] px-5 pb-8 pt-6 text-center">
                     <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[url('/assets/chinverse/profile/learning-hero-v2.webp')] bg-cover bg-center dark:opacity-35" />
-                    {loadError ? <div role="alert" className="rounded-2xl bg-white/95 p-4 text-sm leading-7 text-slate-700 dark:bg-slate-800 dark:text-slate-200">اطلاعات حساب دریافت نشد.<button type="button" onClick={() => void loadUser()} className="mx-auto mt-2 block min-h-11 px-4 font-bold text-[#155aa6] dark:text-blue-300">تلاش دوباره</button></div>
+                    {loadIssue === "verification" ? (
+                        <div className="rounded-2xl bg-white/95 p-4 text-sm leading-7 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                            <p>برای دیدن پروفایل، ثبت‌نامت را با کد تأیید ایمیل کامل کن.</p>
+                            <Link href="/verify-account" className="mt-2 inline-flex min-h-11 items-center px-4 font-bold text-[#155aa6] dark:text-blue-300">تکمیل ثبت‌نام</Link>
+                        </div>
+                    ) : loadIssue === "unavailable" ? <div role="alert" className="rounded-2xl bg-white/95 p-4 text-sm leading-7 text-slate-700 dark:bg-slate-800 dark:text-slate-200">اطلاعات حساب دریافت نشد.<button type="button" onClick={() => void loadUser()} className="mx-auto mt-2 block min-h-11 px-4 font-bold text-[#155aa6] dark:text-blue-300">تلاش دوباره</button></div>
                     : user === undefined ? <div role="status" aria-label="در حال دریافت پروفایل" className="mx-auto flex h-40 items-center justify-center"><Loader2 className="size-7 animate-spin text-[#155aa6]" /></div>
                     : user ? <>
                         <input ref={avatarInputRef} type="file" accept={IMAGE_FILE_ACCEPT} className="hidden" onChange={(event) => {
