@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isStateChangingMethod, isTrustedMutationOrigin } from "@/lib/request-origin";
 import { buildBackendUpstreamUrl } from "@/lib/backendProxyUrl";
 import {
+    backendProxyErrorCode,
     fetchUpstreamWithPolicy,
     resolveBackendProxyUploadTimeoutMs,
     UpstreamTimeoutError,
@@ -91,6 +92,12 @@ async function proxy(request: NextRequest, context: RouteContext) {
     headers.set("origin", request.headers.get("origin") || request.nextUrl.origin);
     headers.set("x-request-id", requestId);
 
+    const logContext = {
+        requestId,
+        method: request.method,
+        region: process.env.VERCEL_REGION,
+        upstreamHost: upstreamUrl.hostname,
+    };
     let upstream: Response;
     try {
         const hasBody = !["GET", "HEAD"].includes(request.method) && request.body !== null;
@@ -129,6 +136,7 @@ async function proxy(request: NextRequest, context: RouteContext) {
             if (!/^https?:$/.test(providerUrl.protocol) || (production && providerUrl.protocol !== "https:")) {
                 throw new Error("Media provider redirect is not secure");
             }
+            logContext.upstreamHost = providerUrl.hostname;
             const providerHeaders = new Headers();
             for (const name of MEDIA_PROVIDER_REQUEST_HEADERS) {
                 const value = request.headers.get(name);
@@ -146,15 +154,23 @@ async function proxy(request: NextRequest, context: RouteContext) {
             });
         }
     } catch (error) {
+        const status = error instanceof UpstreamTimeoutError ? 504 : 503;
+        if (!request.signal.aborted) {
+            console.warn("Backend proxy transport failure", { ...logContext, status, code: backendProxyErrorCode(error) });
+        }
         return NextResponse.json(
             { detail: error instanceof UpstreamTimeoutError
                 ? "Backend response timed out"
                 : "Backend is temporarily unavailable" },
             {
-                status: error instanceof UpstreamTimeoutError ? 504 : 503,
+                status,
                 headers: { "Cache-Control": "no-store", "X-Request-ID": requestId },
             },
         );
+    }
+
+    if (upstream.status >= 500) {
+        console.warn("Backend proxy upstream HTTP error", { ...logContext, status: upstream.status });
     }
 
     const responseHeaders = new Headers();

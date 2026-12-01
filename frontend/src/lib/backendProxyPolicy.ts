@@ -18,6 +18,19 @@ export class UpstreamTimeoutError extends Error {
     }
 }
 
+function safeErrorCode(error: unknown): string | undefined {
+    if (typeof error !== "object" || error === null || !("code" in error)) return;
+    return typeof error.code === "string" && /^[A-Z][A-Z0-9_]{1,63}$/.test(error.code)
+        ? error.code
+        : undefined;
+}
+
+export function backendProxyErrorCode(error: unknown): string {
+    if (error instanceof UpstreamTimeoutError) return "PROXY_HEADER_TIMEOUT";
+    const cause = error instanceof Error ? error.cause : undefined;
+    return safeErrorCode(cause) ?? safeErrorCode(error) ?? "UNKNOWN_UPSTREAM_ERROR";
+}
+
 export const resolveBackendProxyTimeoutMs = (value = process.env.BACKEND_PROXY_TIMEOUT_MS) =>
     parseBoundedInteger(value, DEFAULT_BACKEND_PROXY_TIMEOUT_MS, { min: 1_000, max: 60_000 });
 
