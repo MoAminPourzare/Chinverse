@@ -85,7 +85,7 @@ export default function LoginPage() {
                 </p>
             }
         >
-            <div className="mb-6">
+            <div className="mb-4">
                 <h2 className="text-xl font-black text-slate-950">خوش برگشتی</h2>
             </div>
 
@@ -96,7 +96,7 @@ export default function LoginPage() {
                     <p className="text-sm leading-6">{error}</p>
                 </div>
             )}
-            <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+            <form onSubmit={handleSubmit} className="space-y-4" noValidate>
                 <label htmlFor="login-email" className="flex flex-col gap-2.5">
                     <span className="text-sm font-semibold text-slate-700">ایمیل</span>
                     <div className="relative">
@@ -160,7 +160,7 @@ export default function LoginPage() {
                         </button>
                     </div>
                     <FieldError id="login-password-error" message={fieldErrors.password} />
-                    <Link href="/forgot-password" className="inline-flex min-h-11 items-center text-xs font-bold text-[#155aa6] hover:text-[#0f4e92]">
+                    <Link href="/forgot-password" className="inline-flex items-center self-start text-xs font-bold text-[#155aa6] hover:text-[#0f4e92]">
                         رمز عبورت را فراموش کرده‌ای؟
                     </Link>
                 </label>

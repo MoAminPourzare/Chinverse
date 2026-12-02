@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { Dialog, DialogDescription, DialogPanel, DialogTitle } from "@headlessui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ImageIcon, Loader2, Minus, Plus, RotateCcw, X } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -41,13 +42,13 @@ export default function ImageAdjustModal({
     onConfirm,
 }: ImageAdjustModalProps) {
     const imageRef = useRef<HTMLImageElement>(null);
-    const frameRef = useRef<HTMLDivElement>(null);
     const dragRef = useRef<DragState | null>(null);
+    const [frameElement, setFrameElement] = useState<HTMLDivElement | null>(null);
     const [imageUrl, setImageUrl] = useState<string | null>(null);
     const [imageSize, setImageSize] = useState({ width: 0, height: 0 });
     const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
     const [zoom, setZoom] = useState(1);
-    const [offset, setOffset] = useState({ x: 0, y: 0 });
+    const [relativeOffset, setRelativeOffset] = useState({ x: 0, y: 0 });
     const [isSaving, setIsSaving] = useState(false);
 
     const outputExtension = useMemo(() => {
@@ -65,50 +66,39 @@ export default function ImageAdjustModal({
         const url = URL.createObjectURL(file);
         setImageUrl(url);
         setZoom(1);
-        setOffset({ x: 0, y: 0 });
+        setRelativeOffset({ x: 0, y: 0 });
         setImageSize({ width: 0, height: 0 });
-        setFrameSize({ width: 0, height: 0 });
 
         return () => URL.revokeObjectURL(url);
     }, [file, isOpen]);
 
     useEffect(() => {
-        if (!isOpen) return;
+        if (!frameElement) return;
 
         const updateFrameSize = () => {
-            const frame = frameRef.current;
-            if (!frame) return;
-
-            const rect = frame.getBoundingClientRect();
-            setFrameSize({ width: rect.width, height: rect.height });
+            setFrameSize({ width: frameElement.clientWidth, height: frameElement.clientHeight });
         };
 
         updateFrameSize();
-        const animationFrame = window.requestAnimationFrame(updateFrameSize);
         const resizeObserver = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateFrameSize) : null;
-
-        if (frameRef.current) resizeObserver?.observe(frameRef.current);
+        resizeObserver?.observe(frameElement);
         window.addEventListener("resize", updateFrameSize);
 
         return () => {
-            window.cancelAnimationFrame(animationFrame);
             resizeObserver?.disconnect();
             window.removeEventListener("resize", updateFrameSize);
         };
-    }, [isOpen, aspectRatio]);
+    }, [frameElement]);
 
     if (!isOpen || !file || !imageUrl) return null;
 
-    const getFrameSize = () => {
-        if (frameSize.width && frameSize.height) return frameSize;
-        const frame = frameRef.current;
-        if (!frame) return { width: 1, height: 1 };
-        const rect = frame.getBoundingClientRect();
-        return { width: rect.width, height: rect.height };
+    const frame = { width: frameSize.width || 1, height: frameSize.height || 1 };
+    const offset = { x: relativeOffset.x * frame.width, y: relativeOffset.y * frame.width };
+    const setOffset = ({ x, y }: { x: number; y: number }) => {
+        setRelativeOffset({ x: x / frame.width, y: y / frame.width });
     };
 
     const getBaseScale = () => {
-        const frame = getFrameSize();
         if (!imageSize.width || !imageSize.height) return 1;
         const scaleX = frame.width / imageSize.width;
         const scaleY = frame.height / imageSize.height;
@@ -116,7 +106,6 @@ export default function ImageAdjustModal({
     };
 
     const constrainOffset = (nextOffset: { x: number; y: number }, nextZoom = zoom) => {
-        const frame = getFrameSize();
         const baseScale = getBaseScale();
         const renderedWidth = imageSize.width * baseScale * nextZoom;
         const renderedHeight = imageSize.height * baseScale * nextZoom;
@@ -132,7 +121,7 @@ export default function ImageAdjustModal({
     const updateZoom = (nextZoom: number) => {
         const normalizedZoom = clamp(nextZoom, 1, 3);
         setZoom(normalizedZoom);
-        setOffset((current) => constrainOffset(current, normalizedZoom));
+        setOffset(constrainOffset(offset, normalizedZoom));
     };
 
     const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -180,7 +169,7 @@ export default function ImageAdjustModal({
 
     const handleConfirm = async () => {
         const image = imageRef.current;
-        if (!image || !imageSize.width || !imageSize.height) return;
+        if (!image || !imageSize.width || !imageSize.height || !frameSize.width || !frameSize.height) return;
 
         setIsSaving(true);
         try {
@@ -193,7 +182,6 @@ export default function ImageAdjustModal({
             const context = canvas.getContext("2d");
             if (!context) return;
 
-            const frame = getFrameSize();
             const baseScale = getBaseScale();
             const totalScale = baseScale * zoom;
 
@@ -264,26 +252,27 @@ export default function ImageAdjustModal({
     const renderedHeight = Math.max(1, imageSize.height * baseScale * zoom);
 
     return (
-        <div className="modal-backdrop-motion fixed inset-0 z-[180] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm" dir="rtl">
-            <div className="modal-panel-motion flex h-[min(720px,92vh)] w-full max-w-md flex-col overflow-hidden rounded-[30px] bg-[#f9fafc] shadow-[0_24px_80px_rgba(15,23,42,0.24)]">
-                <div className="flex items-center justify-between px-5 py-4">
+        <Dialog open={isOpen} onClose={onCancel} data-image-adjust-dialog className="absolute inset-0 z-[180] flex items-center justify-center p-3" dir="rtl">
+            <div className="modal-backdrop-motion absolute inset-0 bg-slate-950/45 backdrop-blur-sm" aria-hidden="true" />
+            <DialogPanel className="modal-panel-motion flex h-full max-h-[37rem] min-h-0 w-full max-w-md flex-col overflow-hidden rounded-[24px] bg-[var(--app-surface-soft)] shadow-[0_24px_80px_rgba(15,23,42,0.24)]">
+                <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-2">
                     <div>
-                        <h2 className="text-base font-black text-[#25272d]">{title}</h2>
-                        <p className="mt-1 text-xs font-semibold text-[#7c8492]">عکس را جابه‌جا کن، زوم کن و کادر نهایی را تنظیم کن.</p>
+                        <DialogTitle className="text-base font-black text-[var(--app-text)]">{title}</DialogTitle>
+                        <DialogDescription className="mt-1 text-xs font-semibold text-[var(--app-text-muted)]">عکس را جابه‌جا کن، زوم کن و کادر نهایی را تنظیم کن.</DialogDescription>
                     </div>
                     <button
                         type="button"
                         onClick={onCancel}
-                        className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                        className="flex shrink-0 items-center justify-center rounded-full bg-[var(--app-surface)] text-[var(--app-text-muted)] transition hover:text-[var(--app-text)]"
                         aria-label="بستن"
                     >
                         <X size={19} />
                     </button>
                 </div>
 
-                <div className="min-h-0 flex-1 overflow-y-auto p-5">
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-2">
                     <div
-                        ref={frameRef}
+                        ref={setFrameElement}
                         onPointerDown={handlePointerDown}
                         onPointerMove={handlePointerMove}
                         onPointerUp={handlePointerUp}
@@ -292,7 +281,7 @@ export default function ImageAdjustModal({
                             "relative mx-auto w-full touch-none select-none overflow-hidden rounded-[22px] bg-white shadow-inner ring-2 ring-[#155aa6]",
                             frameClassName,
                         )}
-                        style={{ aspectRatio }}
+                        style={{ aspectRatio, maxWidth: `max(128px, calc((var(--app-visual-height) - 17rem) * ${aspectRatio}))` }}
                     >
                         <Image
                             ref={imageRef}
@@ -314,12 +303,12 @@ export default function ImageAdjustModal({
                         <div className="pointer-events-none absolute inset-3 rounded-[18px] border border-white/70" />
                     </div>
 
-                    <div className="mt-5 rounded-[24px] border border-[#d6e1ee] bg-white p-4 shadow-sm">
+                    <div className="mt-3 rounded-[20px] border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-1 shadow-sm">
                         <div className="flex items-center justify-between gap-3">
                             <button
                                 type="button"
                                 onClick={() => updateZoom(zoom - 0.1)}
-                                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white text-slate-600 shadow-sm transition hover:bg-slate-100"
+                                className="flex shrink-0 items-center justify-center rounded-2xl text-[var(--app-text-muted)] transition hover:bg-[var(--app-surface-soft)]"
                                 aria-label="کوچک کردن"
                             >
                                 <Minus size={18} />
@@ -331,18 +320,19 @@ export default function ImageAdjustModal({
                                 step={0.01}
                                 value={zoom}
                                 onChange={(event) => updateZoom(Number(event.target.value))}
-                                className="h-1 flex-1 accent-[#155aa6]"
+                                className="h-1 min-w-0 flex-1 accent-[#155aa6]"
+                                aria-label="زوم تصویر"
                             />
                             <button
                                 type="button"
                                 onClick={() => updateZoom(zoom + 0.1)}
-                                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white text-slate-600 shadow-sm transition hover:bg-slate-100"
+                                className="flex shrink-0 items-center justify-center rounded-2xl text-[var(--app-text-muted)] transition hover:bg-[var(--app-surface-soft)]"
                                 aria-label="بزرگ کردن"
                             >
                                 <Plus size={18} />
                             </button>
                         </div>
-                        <div className="mt-3 flex items-center justify-between text-xs font-bold text-slate-400">
+                        <div className="flex items-center justify-between gap-2 px-2 text-xs font-bold text-[var(--app-text-muted)]">
                             <span className="inline-flex items-center gap-1.5">
                                 <ImageIcon size={15} />
                                 زوم {Math.round(zoom * 100)}٪
@@ -350,7 +340,7 @@ export default function ImageAdjustModal({
                             <button
                                 type="button"
                                 onClick={resetAdjustments}
-                                className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-slate-500 shadow-sm transition hover:text-slate-800"
+                                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 transition hover:bg-[var(--app-surface-soft)] hover:text-[var(--app-text)]"
                             >
                                 <RotateCcw size={14} />
                                 ریست
@@ -359,25 +349,25 @@ export default function ImageAdjustModal({
                     </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4 bg-[#f9fafc] px-5 py-5">
+                <div className="grid shrink-0 grid-cols-2 gap-3 border-t border-[var(--app-border)] bg-[var(--app-surface-soft)] px-4 py-2.5">
                     <button
                         type="button"
                         onClick={onCancel}
-                        className="inline-flex items-center justify-center rounded-full bg-[#e7eaf0] px-4 py-3 text-sm font-bold text-slate-500 shadow-[0_5px_10px_rgba(15,23,42,0.16)] transition hover:bg-slate-200"
+                        className="inline-flex items-center justify-center rounded-full bg-[var(--app-surface)] px-2 py-2 text-sm font-bold text-[var(--app-text-muted)] transition hover:bg-[var(--app-border)]"
                     >
                         لغو کردن
                     </button>
                     <button
                         type="button"
                         onClick={handleConfirm}
-                        disabled={isSaving || !imageSize.width}
-                        className="inline-flex items-center justify-center gap-2 rounded-full bg-[#155aa6] px-4 py-3 text-sm font-black text-white shadow-[0_8px_16px_rgba(21,90,166,0.32)] transition hover:bg-[#0f4e92] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none"
+                        disabled={isSaving || !imageSize.width || !frameSize.width || !frameSize.height}
+                        className="inline-flex items-center justify-center gap-2 rounded-full bg-[#155aa6] px-2 py-2 text-sm font-black text-white transition hover:bg-[#0f4e92] disabled:cursor-not-allowed disabled:bg-slate-300"
                     >
                         {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-                        تایید تصویر
+                        تأیید تصویر
                     </button>
                 </div>
-            </div>
-        </div>
+            </DialogPanel>
+        </Dialog>
     );
 }

@@ -22,24 +22,23 @@ export default function AuthShell({
 }: AuthShellProps) {
     return (
         <div className="min-h-full bg-[linear-gradient(180deg,#f8fbff_0%,#f4f7fb_100%)]" dir="rtl">
-            <main className="mx-auto flex min-h-full w-full max-w-[430px] flex-col gap-5 px-4 py-4">
+            <main className="mx-auto flex min-h-full w-full max-w-[430px] flex-col gap-3 p-4">
                 <AppHeader
+                    className="mb-0"
                     title={title}
                     backHref={backHref}
                     icon={icon}
                     iconClassName={iconClassName}
                 />
 
-                <div className="flex flex-1 flex-col gap-4 pt-2">
-                    <Surface className="p-5 shadow-[0_18px_50px_rgba(15,23,42,0.08)] sm:p-6">
-                        {children}
+                <Surface className="p-5 shadow-[0_18px_50px_rgba(15,23,42,0.08)] sm:p-6">
+                    {children}
+                </Surface>
+                {footer && (
+                    <Surface className="px-5 py-3 sm:px-6">
+                        {footer}
                     </Surface>
-                    {footer && (
-                        <Surface className="px-5 py-4 sm:px-6">
-                            {footer}
-                        </Surface>
-                    )}
-                </div>
+                )}
             </main>
         </div>
     );

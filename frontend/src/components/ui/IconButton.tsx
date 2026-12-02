@@ -90,7 +90,7 @@ export function HeaderIcon({ children, className }: HeaderIconProps) {
 }
 
 export const headerContainerClass =
-    "page-toolbar sticky top-4 z-40 mx-auto mb-5 w-full max-w-[430px] rounded-[22px] px-3 py-3";
+    "page-toolbar sticky top-4 z-40 mx-auto w-full max-w-[430px] rounded-[22px] px-3 py-2";
 
 interface AppHeaderProps {
     title: ReactNode;

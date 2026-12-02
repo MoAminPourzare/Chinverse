@@ -339,6 +339,24 @@ test.describe("authentication forms", () => {
 });
 
 test.describe("responsive shell", () => {
+  test("login fits a compact desktop frame at default zoom", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/login");
+
+    const header = page.locator("[data-page-header]");
+    const formCard = page.getByRole("heading", { name: "خوش برگشتی" }).locator("../..");
+    await expect(formCard).toBeVisible();
+    const headerBox = (await header.boundingBox())!;
+    const cardBox = (await formCard.boundingBox())!;
+    const gap = cardBox.y - headerBox.y - headerBox.height;
+    expect(gap).toBeGreaterThanOrEqual(8);
+    expect(gap).toBeLessThanOrEqual(16);
+    expect((await page.locator(".app-frame").boundingBox())!.width).toBeCloseTo(390, 0);
+    await expect(page.getByRole("button", { name: "ورود", exact: true })).toBeInViewport({ ratio: 1 });
+    expect((await page.getByRole("link", { name: "بازگشت", exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  });
+
   for (const viewport of [
     { width: 320, height: 568 },
     { width: 1280, height: 720 },
